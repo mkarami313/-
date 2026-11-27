@@ -41,10 +41,9 @@ case "$G" in "GATE OK"*) ;; *) fail "$G";; esac
 
 tools/publish-apk.sh "$APK" "نسخهٔ $NVN: رفعِ اشکال‌ها و بهبودها." --publish || fail "publish"
 MB=$(python3 -c "import os;print(round(os.path.getsize('$APK')/1048576))")
-FA() { echo "$1" | tr '0123456789.' '۰۱۲۳۴۵۶۷۸۹٫'; }
-ssh tizbin python3 - "$(FA $NVN)" "$(FA $MB)" <<'PY'
+ssh tizbin python3 - "$NVN" "$MB" <<'PY'
 import re, sys
-A = [a.encode("utf-8", "surrogateescape").decode("utf-8") for a in sys.argv[1:]]
+A = [a.translate(str.maketrans("0123456789.", "۰۱۲۳۴۵۶۷۸۹٫")) for a in sys.argv[1:]]
 p = "/var/www/tizbin/hamrah/index.html"; s = open(p, encoding="utf-8").read()
 s = re.sub(r'<span class="pill">نسخهٔ [^<]*</span>', '<span class="pill">نسخهٔ %s</span>' % A[0], s)
 s = re.sub(r'<span class="pill">[۰-۹]+ مگابایت</span>', '<span class="pill">%s مگابایت</span>' % A[1], s)
