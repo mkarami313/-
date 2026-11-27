@@ -60,6 +60,7 @@ class MainActivity : FragmentActivity() {
                 HamrahTheme {
                     Box(Modifier.fillMaxSize()) {
                         AppRoot()
+                        com.hamraheteyf.app.ui.StartupPermissions()
                         val offline by container.offline.collectAsState()
                         val expired by container.sessionExpired.collectAsState()
                         val uid by container.authRepository.currentUserId.collectAsState()

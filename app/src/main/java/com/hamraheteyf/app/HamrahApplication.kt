@@ -12,5 +12,9 @@ class HamrahApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = createAppContainer(this)
+        // Push fallback (15-min poll) + retry the FCM token registration on every start: from Iran the first
+        // token request often fails, which used to leave a user without push until the next sign-in.
+        runCatching { com.hamraheteyf.app.push.NotificationPoller.schedule(this) }
+        container.serverApi?.let { api -> if (api.token != null) com.hamraheteyf.app.push.PushRegistration.register(api) }
     }
 }

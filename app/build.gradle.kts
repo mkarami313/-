@@ -125,6 +125,7 @@ dependencies {
     // Firebase Cloud Messaging — push transport only (no Firebase data/auth).
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
 
     debugImplementation(libs.androidx.ui.tooling)
 
