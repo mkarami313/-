@@ -44,9 +44,10 @@ MB=$(python3 -c "import os;print(round(os.path.getsize('$APK')/1048576))")
 FA() { echo "$1" | tr '0123456789.' '۰۱۲۳۴۵۶۷۸۹٫'; }
 ssh tizbin python3 - "$(FA $NVN)" "$(FA $MB)" <<'PY'
 import re, sys
+A = [a.encode("utf-8", "surrogateescape").decode("utf-8") for a in sys.argv[1:]]
 p = "/var/www/tizbin/hamrah/index.html"; s = open(p, encoding="utf-8").read()
-s = re.sub(r'<span class="pill">نسخهٔ [^<]*</span>', '<span class="pill">نسخهٔ %s</span>' % sys.argv[1], s)
-s = re.sub(r'<span class="pill">[۰-۹]+ مگابایت</span>', '<span class="pill">%s مگابایت</span>' % sys.argv[2], s)
+s = re.sub(r'<span class="pill">نسخهٔ [^<]*</span>', '<span class="pill">نسخهٔ %s</span>' % A[0], s)
+s = re.sub(r'<span class="pill">[۰-۹]+ مگابایت</span>', '<span class="pill">%s مگابایت</span>' % A[1], s)
 open(p, "w", encoding="utf-8").write(s)
 PY
 git tag -f "rel-$NVC" >/dev/null
