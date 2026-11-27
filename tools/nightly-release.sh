@@ -42,7 +42,13 @@ case "$G" in "GATE OK"*) ;; *) fail "$G";; esac
 tools/publish-apk.sh "$APK" "نسخهٔ $NVN: رفعِ اشکال‌ها و بهبودها." --publish || fail "publish"
 MB=$(python3 -c "import os;print(round(os.path.getsize('$APK')/1048576))")
 FA() { echo "$1" | tr '0123456789.' '۰۱۲۳۴۵۶۷۸۹٫'; }
-ssh tizbin "sed -i -E 's#<span class=\"pill\">نسخهٔ [^<]*</span>#<span class=\"pill\">نسخهٔ $(FA $NVN)</span>#; s#<span class=\"pill\">[۰-۹]+ مگابایت</span>#<span class=\"pill\">$(FA $MB) مگابایت</span>#' /var/www/tizbin/hamrah/index.html"
+ssh tizbin python3 - "$(FA $NVN)" "$(FA $MB)" <<'PY'
+import re, sys
+p = "/var/www/tizbin/hamrah/index.html"; s = open(p, encoding="utf-8").read()
+s = re.sub(r'<span class="pill">نسخهٔ [^<]*</span>', '<span class="pill">نسخهٔ %s</span>' % sys.argv[1], s)
+s = re.sub(r'<span class="pill">[۰-۹]+ مگابایت</span>', '<span class="pill">%s مگابایت</span>' % sys.argv[2], s)
+open(p, "w", encoding="utf-8").write(s)
+PY
 git tag -f "rel-$NVC" >/dev/null
 
 # tickets whose bug was fixed in code → «fixed in version X, please update»
