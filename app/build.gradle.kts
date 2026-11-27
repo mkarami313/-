@@ -27,8 +27,8 @@ android {
         applicationId = "com.rasta.hamrah"   // renamed from com.hamraheteyf.app (2026-10-31)
         minSdk = 24
         targetSdk = 35
-        versionCode = 10024   // 10000+ : above the 9000 "moved" stub of the old package
-        versionName = "1.5.0"
+        versionCode = 10025   // 10000+ : above the 9000 "moved" stub of the old package
+        versionName = "1.5.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
