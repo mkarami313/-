@@ -47,7 +47,9 @@ A = [a.translate(str.maketrans("0123456789.", "۰۱۲۳۴۵۶۷۸۹٫")) for a i
 p = "/var/www/tizbin/hamrah/index.html"; s = open(p, encoding="utf-8").read()
 s = re.sub(r'<span class="pill">نسخهٔ [^<]*</span>', '<span class="pill">نسخهٔ %s</span>' % A[0], s)
 s = re.sub(r'<span class="pill">[۰-۹]+ مگابایت</span>', '<span class="pill">%s مگابایت</span>' % A[1], s)
-open(p, "w", encoding="utf-8").write(s)
+if "<html" in s and len(s) > 2000:            # never truncate the live page on a bad edit
+    open(p + ".tmp", "w", encoding="utf-8").write(s)
+    import os; os.replace(p + ".tmp", p)
 PY
 git tag -f "rel-$NVC" >/dev/null
 
