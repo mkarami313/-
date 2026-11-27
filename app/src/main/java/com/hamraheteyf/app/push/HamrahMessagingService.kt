@@ -16,6 +16,12 @@ class HamrahMessagingService : FirebaseMessagingService() {
         // the previous account's notifications on this device.
         val api = (applicationContext as? com.hamraheteyf.app.HamrahApplication)?.container?.serverApi
         if (api != null && api.token == null) return
+        if (data["type"] == "call") {          // a specialist/educator is calling: ring with a full-screen call notification
+            val cid = data["callId"] ?: data["relatedId"] ?: return
+            if (!com.hamraheteyf.app.call.CallActivity.active)
+                com.hamraheteyf.app.call.CallActivity.ring(applicationContext, cid, data["fromName"] ?: data["body"] ?: "تماس")
+            return
+        }
         val notifId = data["notifId"] ?: message.messageId ?: return
         val title = data["title"] ?: message.notification?.title ?: "همراهِ طیف"
         val body = data["body"] ?: message.notification?.body ?: ""

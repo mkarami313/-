@@ -255,11 +255,16 @@ object AppFeatures {
                 onAdmin = { nav.navigate(Routes.ADMIN) },
                 onRules = { nav.navigate(Routes.LEGAL_RULES) },
                 onPrivacy = { nav.navigate(Routes.LEGAL_PRIVACY) },
+                onSupport = { nav.navigate(Routes.support()) },
                 onSharesReceived = { nav.navigate(Routes.SHARES_RECEIVED) },
                 onNavigate = { nav.navigate(it) },
             )
         }
         composable(Routes.SETTINGS) { SettingsScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.SUPPORT) { e ->
+            com.hamraheteyf.app.ui.support.SupportScreen(onBack = { nav.popBackStack() },
+                openTicket = e.arguments?.getString("ticket")?.takeIf { it.isNotBlank() })
+        }
         composable(Routes.EDIT_PROFILE) { EditProfileScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.PROFESSIONAL_EDIT) { ProfessionalEditScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.VERIFICATION) { VerificationScreen(onBack = { nav.popBackStack() }) }

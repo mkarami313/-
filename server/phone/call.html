@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تماس</title><style>html,body{margin:0;background:transparent}</style></head>
+<body>
+<!-- Audio engine for the Android call screen (the screen itself is native). Driven through window.callGo / callHangup / callMute;
+     reports back with AndroidCall.onState(json). -->
+<script src="phone.js"></script>
+<script>
+let LINE = null;
+function report(state, extra){ const m = Object.assign({state}, extra||{}); if(m.call) m.call = {id:m.call.id, name:m.call.name, ext:m.call.ext};
+  try{ AndroidCall.onState(JSON.stringify(m)); }catch(e){ console.log('state', JSON.stringify(m)); } }
+window.callGo = function(mode, base, token, target, name){
+  LINE = new PhoneLine({base, token, onState: report, onIncoming: ()=>{}});
+  LINE.listen();
+  if(mode === 'dial') LINE.dial(target).catch(e=>report('error',{message:e.message}));
+  else LINE.answer(target, name).catch(e=>report('error',{message:e.message}));
+};
+window.callHangup = function(){ if(LINE) LINE.hangup(); };
+window.callReject = function(id, base, token){ new PhoneLine({base, token}).reject(id); };
+window.callMute = function(on){ if(LINE) LINE.mute(!!on); };
+</script>
+</body></html>

@@ -291,6 +291,18 @@ class ServerConversationRepository(private val store: ServerStore) : Conversatio
     override suspend fun sendMessage(conversationId: String, body: String) =
         store.actUnit("sendMessage", argsJson("conversationId" to conversationId, "body" to body))
 
+    /** A message with an optional attachment ([kind] image|file|voice, [fileId] from /api/upload) and/or a reply. */
+    suspend fun sendRich(conversationId: String, body: String, kind: String, fileId: String?, fileName: String?,
+                         durationSec: Int, replyTo: String?) =
+        store.actUnit("sendMessage", argsJson("conversationId" to conversationId, "body" to body, "kind" to kind,
+            "fileId" to fileId, "fileName" to fileName, "durationSec" to durationSec, "replyTo" to replyTo))
+
+    suspend fun editMessage(messageId: String, body: String) =
+        store.actUnit("editMessage", argsJson("messageId" to messageId, "body" to body))
+
+    suspend fun deleteMessage(messageId: String) =
+        store.actUnit("deleteMessage", argsJson("messageId" to messageId))
+
     /** Records that I have seen [conversationId] up to now (drives unread counts on both sides). */
     suspend fun markConversationRead(conversationId: String) =
         store.actUnit("conversationRead", argsJson("conversationId" to conversationId))

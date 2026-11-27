@@ -1705,34 +1705,139 @@ def a_toggleMute(store, uid, args):
     store.put("conversations", conv)
 
 
+MSG_KINDS = {"text", "image", "file", "voice"}
+MSG_EDIT_WINDOW_MS = 24 * 3600 * 1000
+
+
+def _msg_preview(m):
+    if m.get("deleted"):
+        return "این پیام حذف شد"
+    k = m.get("kind") or "text"
+    cap = (m.get("body") or "").strip()
+    if k == "image":
+        return ("📷 " + cap)[:40] if cap else "📷 تصویر"
+    if k == "file":
+        return "📎 " + (m.get("fileName") or "فایل")[:36]
+    if k == "voice":
+        return "🎤 پیامِ صوتی"
+    return cap[:40]
+
+
 def a_sendMessage(store, uid, args):
     _require(uid)
     conv = _conv_guard(store, uid, args.get("conversationId"))
     if conv.get("status") != "ACCEPTED":
         raise ApiError("گفتگو فعال نیست.")
+    kind = args.get("kind") or "text"
+    if kind not in MSG_KINDS:
+        raise ApiError("نوع پیام نامعتبر است.")
     body = _s(args.get("body"))
-    if not body:
-        raise ApiError("پیام خالی است.")
     if len(body) > 4000:
         raise ApiError("پیام بیش از حد طولانی است.")
+    fid = args.get("fileId")
+    fdoc = None
+    if kind == "text":
+        if not body:
+            raise ApiError("پیام خالی است.")
+        fid = None
+    else:
+        if not isinstance(fid, str) or not HEX32.fullmatch(fid):
+            raise ApiError("پیوست نامعتبر است.")
+        fdoc = store.get("files", fid)
+        if not fdoc or fdoc.get("ownerId") != uid:
+            raise ApiError("پیوست پیدا نشد.")
+        mime = str(fdoc.get("mime", ""))
+        if (kind == "image" and not mime.startswith("image/")) or (kind == "voice" and not mime.startswith("audio/")) \
+                or (kind == "file" and mime.startswith("video/")):
+            raise ApiError("نوعِ پیوست با پیام هم‌خوانی ندارد.")
+    reply_to = args.get("replyTo")
+    if reply_to:
+        rm = store.get("messages", reply_to) if isinstance(reply_to, str) else None
+        if not rm or rm.get("conversationId") != conv["id"]:
+            raise ApiError("پیامی که به آن پاسخ می‌دهید پیدا نشد.")
     if not RL.allow("msg:" + uid, 60, 60):
         raise ApiError(TOO_MANY)
     other = next(p for p in conv["participantIds"] if p != uid)
     if _blocked_between(store, uid, other):
         raise ApiError("امکان ارسال پیام به این کاربر وجود ندارد.")
-    store.put("messages", {
-        "id": new_id("msg"), "conversationId": conv["id"], "senderId": uid, "body": body,
-        "createdAt": now_ms(),
-    })
-    conv["lastMessagePreview"] = body[:40]
+    msg = {"id": new_id("msg"), "conversationId": conv["id"], "senderId": uid, "body": body,
+           "kind": kind, "createdAt": now_ms()}
+    if fid:
+        msg.update(fileId=fid, mime=fdoc.get("mime"), fileName=_s(args.get("fileName"))[:120] or fdoc.get("name") or "",
+                   fileSize=int(fdoc.get("size") or 0))
+        if kind == "voice":
+            try:
+                msg["durationSec"] = max(0, min(int(args.get("durationSec") or 0), 3600))
+            except (TypeError, ValueError):
+                msg["durationSec"] = 0
+    if reply_to:
+        msg["replyTo"] = reply_to
+    store.put("messages", msg)
+    conv["lastMessagePreview"] = _msg_preview(msg)
     conv["updatedAt"] = now_ms()
-    store.put("conversations", conv)
     reads = dict(conv.get("readAt") or {})
     reads[uid] = now_ms()
     conv["readAt"] = reads
     store.put("conversations", conv)
     if other not in (conv.get("mutedByUserIds") or []):  # a burst of messages -> one notification
         notify_throttled(store, other, "NEW_MESSAGE", "پیام جدید", "پیام جدید دارید.", conv["id"], 60)
+    return {"id": msg["id"]}
+
+
+def _own_message(store, uid, mid):
+    m = store.get("messages", mid) if isinstance(mid, str) else None
+    if not m:
+        raise ApiError("پیام پیدا نشد.")
+    _conv_guard(store, uid, m.get("conversationId"))
+    if m.get("senderId") != uid:
+        raise ApiError("فقط پیام‌های خودتان را می‌توانید تغییر دهید.")
+    if m.get("deleted"):
+        raise ApiError("این پیام حذف شده است.")
+    return m
+
+
+def _refresh_preview(store, cid):
+    conv = store.get("conversations", cid)
+    if not conv:
+        return
+    msgs = sorted((x for x in store.all("messages") if x.get("conversationId") == cid), key=lambda x: x.get("createdAt") or 0)
+    conv["lastMessagePreview"] = _msg_preview(msgs[-1]) if msgs else None
+    store.put("conversations", conv)
+
+
+def a_editMessage(store, uid, args):
+    _require(uid)
+    m = _own_message(store, uid, args.get("messageId"))
+    if now_ms() - int(m.get("createdAt") or 0) > MSG_EDIT_WINDOW_MS:
+        raise ApiError("پیام‌ها فقط تا ۲۴ ساعت پس از ارسال قابل ویرایش‌اند.")
+    if (m.get("kind") or "text") == "voice":
+        raise ApiError("پیامِ صوتی قابل ویرایش نیست.")
+    body = _s(args.get("body"))
+    if len(body) > 4000:
+        raise ApiError("پیام بیش از حد طولانی است.")
+    if not body and (m.get("kind") or "text") == "text":
+        raise ApiError("پیام خالی است.")
+    m["body"] = body
+    m["editedAt"] = now_ms()
+    store.put("messages", m)
+    _refresh_preview(store, m["conversationId"])
+
+
+def a_deleteMessage(store, uid, args):
+    """Deleted for everyone: the bubble stays as «این پیام حذف شد», its text and attachment are gone."""
+    _require(uid)
+    m = _own_message(store, uid, args.get("messageId"))
+    fid = m.get("fileId")
+    for k in ("body", "fileId", "mime", "fileName", "fileSize", "durationSec"):
+        m.pop(k, None)
+    m.update(body="", deleted=True, deletedAt=now_ms())
+    store.put("messages", m)
+    if fid:
+        try:
+            _drop_file(store, uid, fid)
+        except Exception:  # noqa: BLE001 — the message is already gone for both sides
+            pass
+    _refresh_preview(store, m["conversationId"])
 
 
 # ---- Guides ----
@@ -3349,6 +3454,10 @@ def _readable_file_ids(store, uid):
     for v in store.all("verifications"):
         if v.get("userId") == uid:
             out.update(v.get("documentRefs") or [])
+    my_convs = {c["id"] for c in store.all("conversations") if uid in (c.get("participantIds") or [])}
+    for m in store.all("messages"):
+        if m.get("fileId") and m.get("conversationId") in my_convs:
+            out.add(m["fileId"])
     for g in store.all("groups"):
         if g.get("coverId"):
             out.add(g["coverId"])
@@ -5036,6 +5145,10 @@ UPLOAD_TYPES = {
     "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif",
     "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/ogg": "ogg", "audio/aac": "aac",
     "video/mp4": "mp4", "application/pdf": "pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
+    "application/msword": "doc", "text/plain": "txt",
 }
 MIME_BY_EXT = {v: k for k, v in UPLOAD_TYPES.items()}
 
@@ -5057,6 +5170,16 @@ def _sniff_ok(mime, d):
         return h[:4] == b"GIF8"
     if mime == "image/webp":
         return h[:4] == b"RIFF" and h[8:12] == b"WEBP"
+    if mime.startswith("application/vnd.openxmlformats-officedocument."):
+        return h[:4] == b"PK\x03\x04"
+    if mime == "application/msword":
+        return h[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+    if mime == "text/plain":
+        try:
+            d[:4096].decode("utf-8")
+            return b"\x00" not in d[:4096]
+        except UnicodeDecodeError:
+            return False
     if mime == "application/pdf":
         return d[:1024].find(b"%PDF-") >= 0
     if mime in ("audio/mp4", "video/mp4"):
@@ -5241,6 +5364,177 @@ READ_ONLY_ACTIONS = {"recList", "donationList", "donationGet", "search", "shareL
                      "learnGet", "reviewList", "reviewSummary", "groupDirectory", "groupInfo", "userProfile"}
 
 
+
+# --------------------------------------------------------------------------------------
+# In-app voice calls (WebRTC audio, same engine as the Amlak app). The server is only the switchboard:
+# call records, a long-poll signalling inbox per user, short-lived TURN credentials (coturn on this host),
+# and an FCM push that rings the callee's phone. Who may call whom (user 1405/09/06):
+#   specialists/educators (PRO_TYPES) ⇄ each other, and specialist/educator → parent;
+#   a parent (or any non-pro) cannot place calls.
+# --------------------------------------------------------------------------------------
+CALL_RING_MS = 45_000
+TURN_HOST = os.environ.get("TURN_HOST", "94.184.36.117")
+_call_cond = threading.Condition()
+_call_events = {}          # uid → [{seq, at, ...}]
+_call_seq = [0]
+PHONE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "phone")
+
+
+def _call_push(uid, ev):
+    with _call_cond:
+        _call_seq[0] += 1
+        q = _call_events.setdefault(uid, [])
+        q.append(dict(ev, seq=_call_seq[0], at=now_ms()))
+        cut = now_ms() - 120_000
+        _call_events[uid] = [x for x in q if x["at"] > cut][-200:]
+        _call_cond.notify_all()
+
+
+def _turn_secret():
+    sec = ENV.get("TURN_SECRET", "") or os.environ.get("TURN_SECRET", "")
+    if sec:
+        return sec
+    try:
+        for line in open("/etc/turnserver.conf"):
+            if line.strip().startswith("static-auth-secret="):
+                return line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return ""
+
+
+def can_call(caller, target):
+    """caller/target are user docs."""
+    if not caller or not target or caller.get("id") == target.get("id"):
+        return False
+    if caller.get("status") in ("LIMITED", "SUSPENDED", "BANNED"):
+        return False
+    return caller.get("accountType") in PRO_TYPES or bool(caller.get("isAdmin"))
+
+
+def phone_ice(uid):
+    servers = [{"urls": ["stun:%s:3478" % TURN_HOST]}]
+    sec = _turn_secret()
+    if sec:
+        user = "%d:%s" % (int(time.time()) + 12 * 3600, uid)
+        pw = base64.b64encode(hmac.new(sec.encode(), user.encode(), hashlib.sha1).digest()).decode()
+        servers.append({"urls": ["turn:%s:3478?transport=udp" % TURN_HOST, "turn:%s:3478?transport=tcp" % TURN_HOST,
+                                 "turns:%s:5349?transport=tcp" % TURN_HOST], "username": user, "credential": pw})
+    return {"iceServers": servers}
+
+
+def _call_ring_push(store, to_uid, cid, from_name):
+    """High-priority data push so a phone with the app closed rings (type=call; the app shows the call screen)."""
+    def build():
+        by_user = {}
+        for t in store.all("pushTokens"):
+            by_user.setdefault(t.get("userId"), []).append(t["id"])
+        return by_user
+    tokens = store.memo("push_by_user", ("pushTokens",), build).get(to_uid, [])
+    if not tokens or not os.path.exists(FCM_SA_FILE):
+        return
+
+    def worker():
+        for tok in tokens:
+            _fcm_send_one(tok, "تماسِ ورودی", from_name, {"notifId": "call-" + cid, "type": "call", "relatedId": cid,
+                                                          "callId": cid, "fromName": from_name})
+    threading.Thread(target=worker, daemon=True).start()
+
+
+def phone_start(store, uid, to):
+    me = store.get("users", uid)
+    t = store.get("users", to) if isinstance(to, str) else None
+    if not t or t.get("deleted"):
+        raise ApiError("کاربر پیدا نشد.")
+    if not can_call(me, t):
+        raise ApiError("تماس فقط برای متخصصان و مربیان فعال است.")
+    if _blocked_between(store, uid, t["id"]):
+        raise ApiError("امکان تماس با این کاربر وجود ندارد.")
+    if not RL.allow("call:" + uid, 30, 3600):
+        raise ApiError(TOO_MANY)
+    busy = any(c.get("status") in ("ringing", "answered") and (c.get("createdAt") or 0) > now_ms() - 2 * 3600_000
+               and t["id"] in (c.get("from"), c.get("to")) for c in store.all("calls"))
+    cid = new_id("call")
+    store.put("calls", {"id": cid, "from": uid, "to": t["id"], "status": "busy" if busy else "ringing", "createdAt": now_ms()})
+    tname = t.get("displayName") or "کاربر"
+    if busy:
+        return {"id": cid, "status": "busy", "toName": tname}
+    fname = (me or {}).get("displayName") or "متخصص"
+    _call_push(t["id"], {"type": "incoming", "call": cid, "fromId": uid, "fromName": fname})
+    _call_ring_push(store, t["id"], cid, fname)
+    threading.Timer(CALL_RING_MS / 1000, _call_expire, args=(cid,)).start()
+    return {"id": cid, "status": "ringing", "toName": tname}
+
+
+def _call_expire(cid):
+    try:
+        store = Store()
+        c = store.get("calls", cid)
+        if c and c.get("status") == "ringing":
+            c.update(status="missed", endedAt=now_ms())
+            store.put("calls", c)
+            for u in (c["from"], c["to"]):
+                _call_push(u, {"type": "ended", "call": cid, "reason": "missed"})
+            caller = store.get("users", c["from"]) or {}
+            add_notification(store, c["to"], "NEW_MESSAGE", "تماسِ بی‌پاسخ", "از %s" % (caller.get("displayName") or "متخصص"),
+                             related_id=None)
+    except Exception:  # noqa: BLE001
+        log("call expire:", traceback.format_exc(limit=2))
+
+
+def phone_signal(store, uid, cid, b):
+    c = store.get("calls", cid)
+    if not c or uid not in (c.get("from"), c.get("to")):
+        raise ApiError("تماس پیدا نشد.")
+    kind = b.get("type")
+    if kind not in ("accept", "reject", "hangup", "offer", "answer", "candidate"):
+        raise ApiError("نوع نامعتبر.")
+    other = c["to"] if uid == c["from"] else c["from"]
+    if kind == "accept":
+        if c.get("status") != "ringing" or uid != c["to"]:
+            raise ApiError("تماس دیگر در جریان نیست.")
+        c.update(status="answered", answeredAt=now_ms())
+        store.put("calls", c)
+    elif kind == "reject":
+        if c.get("status") == "ringing":
+            c.update(status="rejected", endedAt=now_ms())
+            store.put("calls", c)
+    elif kind == "hangup":
+        if not c.get("endedAt"):
+            c.update(status="ended" if c.get("status") == "answered" else ("cancelled" if c.get("status") == "ringing" else c.get("status")),
+                     endedAt=now_ms())
+            store.put("calls", c)
+    data = b.get("data")
+    if kind in ("offer", "answer", "candidate") and (not isinstance(data, (dict, str)) or len(json.dumps(data)) > 20000):
+        raise ApiError("داده نامعتبر.")
+    _call_push(other, {"type": kind, "call": cid, "data": data})
+    if kind in ("reject", "hangup"):
+        _call_push(other, {"type": "ended", "call": cid, "reason": kind})
+    return {"ok": True}
+
+
+def phone_poll(uid, after, wait):
+    end = time.time() + wait
+    with _call_cond:
+        if after > _call_seq[0]:
+            after = 0            # the server restarted; start over
+        while True:
+            evs = [e for e in _call_events.get(uid, []) if e["seq"] > after]
+            left = end - time.time()
+            if evs or left <= 0:
+                break
+            _call_cond.wait(left)
+    return {"events": evs, "seq": max([e["seq"] for e in evs] + [after])}
+
+
+def a_callPolicy(store, uid, args):
+    """Whether the caller may phone `userId` (the app shows the call button only when true)."""
+    _require(uid)
+    return {"canCall": can_call(store.get("users", uid), store.get("users", args.get("userId")))}
+
+
+ACTIONS["callPolicy"] = a_callPolicy
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = 60  # drop stalled/slow-loris connections
@@ -5383,6 +5677,31 @@ class Handler(BaseHTTPRequestHandler):
     def _get(self):
         path = self.path.split("?")[0].rstrip("/")
         query = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).items()}
+        if path in ("/api/phone/call.html", "/api/phone/phone.js"):
+            fn = os.path.join(PHONE_DIR, path.rsplit("/", 1)[-1])
+            try:
+                raw = open(fn, "rb").read()
+            except OSError:
+                return self._send(404, {"ok": False, "error": "یافت نشد."})
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8" if fn.endswith(".html") else "application/javascript; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+        if path in ("/api/phone/ice", "/api/phone/poll"):
+            uid = self._uid()
+            if not uid:
+                return self._send(401, {"ok": False, "error": NOT_SIGNED_IN})
+            if path.endswith("/ice"):
+                return self._send(200, phone_ice(uid))
+            try:
+                after = int(query.get("after") or 0)
+                wait = max(0, min(int(query.get("wait") or 25), 30))
+            except ValueError:
+                after, wait = 0, 25
+            return self._send(200, phone_poll(uid, after, wait))
         if path.startswith("/api/files/"):
             fid = path.rsplit("/", 1)[-1]
             if not HEX32.fullmatch(fid):
@@ -5495,6 +5814,27 @@ class Handler(BaseHTTPRequestHandler):
 
     def _post(self):
         path = self.path.split("?")[0].rstrip("/")
+        if path == "/api/phone/calls" or (path.startswith("/api/phone/calls/") and path.endswith("/signal")):
+            uid = self._uid()
+            if not uid:
+                return self._send(401, {"ok": False, "error": NOT_SIGNED_IN})
+            n = self._clen()
+            if n > 64000:
+                return self._send(413, {"ok": False, "error": "درخواست بزرگ است."})
+            try:
+                b = json.loads(self.rfile.read(n) or b"{}") if n > 0 else {}
+                if not isinstance(b, dict):
+                    raise ValueError
+            except ValueError:
+                return self._send(400, {"ok": False, "error": "درخواست نامعتبر است."})
+            try:
+                store = Store()
+                if path == "/api/phone/calls":
+                    return self._send(200, phone_start(store, uid, str(b.get("to") or "")))
+                cid = path.split("/")[4]
+                return self._send(200, phone_signal(store, uid, cid, b))
+            except ApiError as e:
+                return self._send(400, {"ok": False, "error": str(e)})
         if path == "/api/upload":
             uid = self._uid()
             n = self._clen()

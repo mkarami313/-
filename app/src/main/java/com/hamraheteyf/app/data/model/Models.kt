@@ -247,8 +247,18 @@ data class Message(
     val id: String,
     val conversationId: String,
     val senderId: String,
-    val body: String,
+    val body: String = "",
     val createdAt: Long = 0L,
+    /** text | image | file | voice */
+    val kind: String = "text",
+    val fileId: String? = null,
+    val mime: String? = null,
+    val fileName: String? = null,
+    val fileSize: Long = 0L,
+    val durationSec: Int = 0,
+    val replyTo: String? = null,
+    val editedAt: Long? = null,
+    val deleted: Boolean = false,
 )
 
 /**

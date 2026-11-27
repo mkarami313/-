@@ -226,6 +226,7 @@ fun TopicComposerScreen(
                 placeholder = { Text(if (clinic) "سنِ کودک، نشانه‌ها، درمان‌های فعلی و پرسشِ دقیقِ خود را بنویسید" else "تجربه، پرسش یا حرفِ خود را بنویسید") },
                 isError = tried && bodyErr != null, minLines = 6,
                 supportingText = if (tried && bodyErr != null) ({ Text(bodyErr) }) else null,
+                trailingIcon = { com.hamraheteyf.app.ui.support.SpeechButton({ body = com.hamraheteyf.app.ui.support.appendSpeech(body, it).take(BODY_MAX) }) },
             )
             // images
             val pick = rememberImagePicker(uploads)

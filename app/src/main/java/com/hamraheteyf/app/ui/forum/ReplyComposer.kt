@@ -75,6 +75,7 @@ fun ReplyComposer(
                     value = text, onValueChange = onText, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     placeholder = { Text("پاسخِ شما…") }, maxLines = 5, enabled = !sending,
                     shape = RoundedCornerShape(22.dp),
+                    trailingIcon = { com.hamraheteyf.app.ui.support.SpeechButton({ onText(com.hamraheteyf.app.ui.support.appendSpeech(text, it)) }) },
                 )
                 Spacer(Modifier.width(4.dp))
                 val ready = text.isNotBlank() && !uploads.busy && !sending

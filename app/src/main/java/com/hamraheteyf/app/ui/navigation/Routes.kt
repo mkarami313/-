@@ -62,6 +62,8 @@ object Routes {
     const val SEARCH = "search"
 
     const val NOTIFICATIONS = "notifications"
+    const val SUPPORT = "support?ticket={ticket}"
+    fun support(ticket: String? = null) = "support?ticket=${ticket.orEmpty()}"
     const val SETTINGS = "settings"
     const val EDIT_PROFILE = "edit_profile"
     const val PROFESSIONAL_EDIT = "professional_edit"
@@ -103,6 +105,7 @@ object Routes {
     /** Where a notification leads. relatedId is a topic id (t_…), conversation (conv_…), group (g_…),
      *  learning item ("learn:l_…"), verification or user id. */
     fun forNotification(type: String?, relatedId: String?): String? {
+        if (type == "support" && relatedId.isNullOrBlank()) return support()
         val id = relatedId?.takeIf { it.isNotBlank() } ?: return null
         return when {
             id.startsWith("learn:") -> learnItem(id.removePrefix("learn:"))
@@ -111,6 +114,7 @@ object Routes {
             id.startsWith("conv_") -> conversation(id)
             id.startsWith("g_") -> groupDetail(id)
             id.startsWith("don_") -> donationDetail(id)
+            type == "support" -> support(id)
             type == "VERIFICATION_RESULT" -> VERIFICATION
             type == "BOOKING" -> BOOKING
             else -> null

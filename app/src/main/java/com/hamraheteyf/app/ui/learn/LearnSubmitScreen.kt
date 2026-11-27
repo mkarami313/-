@@ -290,6 +290,7 @@ fun LearnSubmitScreen(editId: String?, onBack: () -> Unit, onDone: () -> Unit) {
                 OutlinedTextField(body, { v -> change { body = v.take(40000) } }, Modifier.fillMaxWidth().heightIn(min = 220.dp), minLines = 10,
                     isError = showErrors && bodyErr,
                     placeholder = { Text("متن را بنویسید…") },
+                    trailingIcon = { com.hamraheteyf.app.ui.support.SpeechButton({ h -> change { body = com.hamraheteyf.app.ui.support.appendSpeech(body, h).take(40000) } }) },
                     supportingText = { Text("برای تیتر، خط را با «## » و برای فهرست با «- » شروع کنید. (${body.trim().length.toPersianDigits()} نویسه، دست‌کم ۵۰)") })
             }
 

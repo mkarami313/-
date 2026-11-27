@@ -2,4 +2,5 @@
 <paths>
     <cache-path name="updates" path="updates/" />
     <cache-path name="shared" path="shared/" />
+    <cache-path name="chat" path="chat/" />
 </paths>

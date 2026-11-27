@@ -43,6 +43,7 @@ fun ProfileTabScreen(
     onVerification: () -> Unit,
     onChildren: () -> Unit,
     onSettings: () -> Unit,
+    onSupport: () -> Unit = {},
     onAdmin: () -> Unit,
     onRules: () -> Unit,
     onPrivacy: () -> Unit,
@@ -179,6 +180,8 @@ fun ProfileTabScreen(
 
             // ---- help
             ListSection("پشتیبانی و قوانین") {
+                MenuRow(Icons.Outlined.SupportAgent, Teal, "پشتیبانی و گزارشِ مشکل", onClick = onSupport)
+                RowDivider()
                 MenuRow(Icons.Outlined.Gavel, Teal, "قوانینِ جامعه", onClick = onRules)
                 RowDivider()
                 MenuRow(Icons.Outlined.PrivacyTip, Teal, "سیاستِ حریمِ خصوصی", onClick = onPrivacy)
