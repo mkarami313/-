@@ -782,6 +782,25 @@ def _name_words(name):
     return [w for w in re.split(r"[^0-9a-z\u0600-\u06ff]+", t) if w]
 
 
+# Junk names typed by automated testers / form fillers («input text», «v», «*lu=/»): a real name has at least
+# two letters, no stray symbols, and isn't a placeholder word.
+NAME_BAD = "لطفاً یک نامِ واقعی وارد کنید (دست‌کم دو حرف، بدونِ نشانه‌های عجیب)."
+PLACEHOLDER_NAMES = {"inputtext", "text", "input", "name", "username", "user", "test", "testing", "asdf", "qwerty",
+                     "null", "none", "undefined", "nan", "abc", "xxx", "aaa", "nam", "نام", "کاربر", "تست", "متن"}
+_NAME_OK_CHARS = re.compile(r"^[\w\s.\-\u200c\u0600-\u06ff]+$")
+
+
+def check_name_quality(name, words=None):
+    words = _name_words(name) if words is None else words
+    joined = "".join(words)
+    letters = sum(1 for ch in joined if ch.isalpha())
+    plain = "".join(ch for ch in str(name) if unicodedata.category(ch) not in ("So", "Sk", "Mn", "Cf")).strip()
+    if letters < 2 or not plain or not _NAME_OK_CHARS.match(plain) or "_" in plain:
+        raise ApiError(NAME_BAD)
+    if joined in PLACEHOLDER_NAMES or len(set(joined)) == 1:
+        raise ApiError(NAME_BAD)
+
+
 def check_display_name(store, uid, name):
     """Refuses a display name that impersonates staff: reserved words (مدیر، پشتیبانی، ادمین، نامِ برنامه…)
     or the exact name of an admin / verified professional. Admins are exempt; `uid` is None at sign-up."""
@@ -792,6 +811,7 @@ def check_display_name(store, uid, name):
     joined = "".join(words)
     if not joined:
         raise ApiError("نام نمایشی را وارد کنید.")
+    check_name_quality(name, words)
     if any(w in RESERVED_NAME_WORDS for w in words) or any(p in joined for p in RESERVED_NAME_PARTS):
         raise ApiError(NAME_RESERVED)
     pros = {p.get("userId") for p in store.all("professionals") if p.get("verificationStatus") == "VERIFIED"}
